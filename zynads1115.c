@@ -4,7 +4,7 @@
  *
  * Implements the low level code to interface ADS1115 I2C 16-bit ADC
  *
- * Copyright (C) 2021-2024 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2021-2026 Fernando Moyano <jofemodo@zynthian.org>
  * Copyright (C) 2016 Gordon Henderson
  * This code inherits from the venerable but currently
  * unmaintained wiringPi library, by Gordon Henderson

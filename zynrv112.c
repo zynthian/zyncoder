@@ -5,7 +5,7 @@
  * 
  * Library for reading RV112 infinite potentiometer using ADS1115.
  * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 

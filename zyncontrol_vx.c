@@ -4,7 +4,7 @@
  * 
  * Initialize & configure control hardware for Zynthian Kits V1-V4
  * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 

@@ -6,7 +6,7 @@
  * Usage:
  *   tpa6130_set_volume [0-15]
  *
- * Copyright (C) 2015-2023 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 

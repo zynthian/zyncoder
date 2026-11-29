@@ -6,7 +6,7 @@
  * to RBPi native GPIOs or expanded with MCP23008/MCP23017.
  * Includes an emulator mode for developing on desktop computers.
  * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 

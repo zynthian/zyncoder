@@ -5,7 +5,7 @@
  * Library for interfacing the TPA6130 headphones amplifier.
  * It implements the volume control using I2C
  *
- * Copyright (C) 2015-2023 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 

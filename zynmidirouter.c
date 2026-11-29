@@ -4,7 +4,8 @@
  *
  * MIDI router library: Implements the MIDI router & filter
  *
- * Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
+ *                         Brian Walton <riban@zynthian.org>
  *
  * ******************************************************************
  *

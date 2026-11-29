@@ -4,7 +4,7 @@
  * 
  * Library for interfacing MCP23008 using polling (only zynswitches!).
  * 
- * Copyright (C) 2015-2022 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 

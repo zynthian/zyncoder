@@ -4,7 +4,7 @@
  * 
  * Library for interfacing VL53L0X "Time Of Flight" sensor
  * 
- * Copyright (C) 2015-2020 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2023 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 

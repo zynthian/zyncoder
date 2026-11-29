@@ -4,7 +4,7 @@
  * 
  * Jack client for managing Master Audio & MIDI output
  * 
- * Copyright (C) 2015-2019 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 

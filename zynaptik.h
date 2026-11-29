@@ -5,7 +5,7 @@
  * Library for interfacing external sensors and actuators.
  * It implements interfaces with extra MCP23017, ADS1115, etc.
  * 
- * Copyright (C) 2015-2019 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
