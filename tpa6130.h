@@ -1,10 +1,11 @@
 /*
  * ******************************************************************
- * ZYNTHIAN PROJECT: ZynMidiSwap Library
+ * ZYNTHIAN PROJECT: Headphones Volume Control for TPA6130 amplifier
  * 
- * MIDI CC Swap library: Implements MIDI CC swap
- * 
- * Copyright (C) 2015-2018 Fernando Moyano <jofemodo@zynthian.org>
+ * Library for interfacing the TPA6130 headphones amplifier.
+ * It implements the volume control using I2C
+ *
+ * Copyright (C) 2015-2023 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -23,20 +24,17 @@
  * ******************************************************************
  */
 
-typedef struct mf_arrow_st {
-	uint8_t chan_from;
-	uint8_t num_from;
-	uint8_t chan_to;
-	uint8_t num_to;
-	midi_event_type type;
-} mf_arrow_t;
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <unistd.h>
 
-//MIDI CC Filter Swap Mapping
-int get_mf_arrow_from(uint8_t chan, uint8_t num, mf_arrow_t *arrow);
-int get_mf_arrow_to(uint8_t chan, uint8_t num, mf_arrow_t *arrow);
-int set_midi_filter_cc_swap(uint8_t chan_from, uint8_t num_from, uint8_t chan_to, uint8_t num_to);
-int del_midi_filter_cc_swap(uint8_t chan, uint8_t num);
-uint16_t get_midi_filter_cc_swap(uint8_t chan, uint8_t num);
-void reset_midi_filter_cc_swap();
+//-------------------------------------------------------------------
 
-//-----------------------------------------------------------------------------
+uint8_t tpa6130_set_volume(uint8_t vol);
+uint8_t tpa6130_get_volume();
+uint8_t tpa6130_get_volume_max();
+void tpa6130_init();
+void tpa6130_end();
+
+//-------------------------------------------------------------------

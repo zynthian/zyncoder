@@ -4,7 +4,7 @@
  * 
  * Initialize & configure control hardware for Zynthian Kits V1-V4
  * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -25,6 +25,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <wiringPi.h>
 
 #include "zynpot.h"
 #include "zyncoder.h"
@@ -38,8 +39,8 @@
 
 #define MCP23017_1_BASE_PIN 100
 #define MCP23017_1_I2C_ADDRESS 0x20
-#define MCP23017_1_INTA_PIN 21
-#define MCP23017_1_INTB_PIN 22
+#define MCP23017_1_INTA_PIN 5
+#define MCP23017_1_INTB_PIN 6
 
 void zynmcp23017_ISR_bankA_1() {
 	zynmcp23017_ISR(0, 0);
@@ -60,11 +61,11 @@ void (*zynmcp23017_ISRs_1[2]) = {
 #define MCP23017_2_I2C_ADDRESS 0x21
 
 #if Z2_VERSION==1
-	#define MCP23017_2_INTA_PIN 11
-	#define MCP23017_2_INTB_PIN 10
+	#define MCP23017_2_INTA_PIN 7
+	#define MCP23017_2_INTB_PIN 8
 #else
-	#define MCP23017_2_INTA_PIN 0
-	#define MCP23017_2_INTB_PIN 2
+	#define MCP23017_2_INTA_PIN 17
+	#define MCP23017_2_INTB_PIN 27
 #endif
 
 void zynmcp23017_ISR_bankA_2() {
@@ -92,12 +93,15 @@ void init_zynmcp23017s() {
 // 30 x ZynSwitches (16 on MCP23017_1, 14 on MCP23017_2)
 //-----------------------------------------------------------------------------
 
+extern uint16_t num_zynswitches;
+
 void init_zynswitches() {
 	reset_zynswitches();
 	int i;
 	fprintf(stderr, "ZynCore: Setting-up 30 x Zynswitches...\n");
-	for (i=0;i<16;i++) setup_zynswitch(4+i, MCP23017_1_BASE_PIN + i, 1);
-	for (i=0;i<14;i++) setup_zynswitch(20+i, MCP23017_2_BASE_PIN + i, 1);
+	for (i = 0; i < 16; i++) setup_zynswitch(4 + i, MCP23017_1_BASE_PIN + i, 1);
+	for (i = 0; i < 14; i++) setup_zynswitch(20 + i, MCP23017_2_BASE_PIN + i, 1);
+	num_zynswitches = 34;
 }
 
 //-----------------------------------------------------------------------------
@@ -106,45 +110,41 @@ void init_zynswitches() {
 
 #define RV112_ADS1115_I2C_ADDRESS_1 0x48
 #define RV112_ADS1115_I2C_ADDRESS_2 0x49
-#define RV112_ADS1115_BASE_PIN_1 500
-#define RV112_ADS1115_BASE_PIN_2 532
 
 #define RV112_ADS1115_GAIN ADS1115_GAIN_VREF_4_096
-#define RV112_ADS1115_RATE ADS1115_RATE_475SPS
-//#define RV112_ADS1115_RATE ADS1115_RATE_860SPS
+//#define RV112_ADS1115_RATE ADS1115_RATE_475SPS
+#define RV112_ADS1115_RATE ADS1115_RATE_860SPS
+
+ads1115_t ads1115_nodes[MAX_NUM_ADS1115];
 
 void init_zynpots() {
 	reset_zyncoders();
 	reset_zynpots();
 	init_rv112s();
-
-	ads1115_nodes[0] = init_ads1115(RV112_ADS1115_BASE_PIN_1, RV112_ADS1115_I2C_ADDRESS_1, RV112_ADS1115_GAIN, RV112_ADS1115_RATE);
-	ads1115_nodes[1] = init_ads1115(RV112_ADS1115_BASE_PIN_2, RV112_ADS1115_I2C_ADDRESS_2, RV112_ADS1115_GAIN, RV112_ADS1115_RATE);
+	init_ads1115(&(ads1115_nodes[0]), RV112_ADS1115_I2C_ADDRESS_1, RV112_ADS1115_GAIN, RV112_ADS1115_RATE);
+	init_ads1115(&(ads1115_nodes[1]), RV112_ADS1115_I2C_ADDRESS_2, RV112_ADS1115_GAIN, RV112_ADS1115_RATE);
 
 #if Z2_VERSION>2
 	fprintf(stderr, "ZynCore: Setting-up Zynpots => 3 x RV112, 1 x PEC11 ...\n");
-	setup_rv112(0, RV112_ADS1115_BASE_PIN_1, 0);
-	setup_rv112(1, RV112_ADS1115_BASE_PIN_1, 0);
-	setup_rv112(2, RV112_ADS1115_BASE_PIN_2, 0);
+	setup_rv112(0, &(ads1115_nodes[0]), 0);
+	setup_rv112(1, &(ads1115_nodes[0]), 0);
+	setup_rv112(2, &(ads1115_nodes[1]), 0);
 	init_poll_rv112();
 	setup_zyncoder(0, MCP23017_2_BASE_PIN + 14, MCP23017_2_BASE_PIN + 15);
-
-	int i;
-	for (i=0;i<3;i++) {
-		setup_zynpot(i,ZYNPOT_RV112,i);
-	}
-	setup_zynpot(i,ZYNPOT_ZYNCODER,0);
+	setup_zynpot(0, ZYNPOT_RV112, 0);
+	setup_zynpot(1, ZYNPOT_RV112, 1);
+	setup_zynpot(2, ZYNPOT_RV112, 2);
+	setup_zynpot(3, ZYNPOT_ZYNCODER, 0);
 #else
 	fprintf(stderr, "ZynCore: Setting-up Zynpots => 4 x RV112...\n");
-	setup_rv112(0, RV112_ADS1115_BASE_PIN_1, 0);
-	setup_rv112(1, RV112_ADS1115_BASE_PIN_1, 0);
-	setup_rv112(2, RV112_ADS1115_BASE_PIN_2, 0);
-	setup_rv112(3, RV112_ADS1115_BASE_PIN_2, 1);
+	setup_rv112(0, &(ads1115_nodes[0]), 0);
+	setup_rv112(1, &(ads1115_nodes[0]), 0);
+	setup_rv112(2, &(ads1115_nodes[1]), 0);
+	setup_rv112(3, &(ads1115_nodes[1]), 1);
 	init_poll_rv112();
-
 	int i;
-	for (i=0;i<4;i++) {
-		setup_zynpot(i,ZYNPOT_RV112,i);
+	for (i = 0; i < 4; i++) {
+		setup_zynpot(i, ZYNPOT_RV112, i);
 	}
 #endif
 }
@@ -163,7 +163,7 @@ uint8_t get_hpvol() { return lm4811_get_volume(); }
 uint8_t get_hpvol_max() { return lm4811_get_volume_max(); }
 
 int init_zyncontrol() {
-	wiringPiSetup();
+	wiringPiSetupPinType(WPI_PIN_BCM);
 	lm4811_init();
 	init_zynmcp23017s();
 	init_zynswitches();

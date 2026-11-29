@@ -4,7 +4,7 @@
  * 
  * Test switches & encoders for zynthian kit configurations
  * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -30,11 +30,8 @@
 
 #include "zynpot.h"
 #include "zyncoder.h"
+#include "zynaptik.h"
 #include "zyncontrol.h"
-
-#if !defined(ZYNAPTIK_ADS1115_BASE_PIN)
-	#define ZYNAPTIK_ADS1115_BASE_PIN 300
-#endif
 
 //-----------------------------------------------------------------------------
 // Callback function
@@ -89,9 +86,11 @@ int main() {
 				printf("PT-%d = %d\n", i, val);
 			}
 		}
+		*/
+		/*
 		#ifdef ZYNAPTIK_CONFIG
 		for (i=0;i<4;i++) {
-			int val=analogRead(ZYNAPTIK_ADS1115_BASE_PIN + i);
+			int val=zynaptik_get_cvin(i);
 			printf("AD-%d = %d\n", i, (int)(val*12*6.144/32767));
 			usleep(100000);
 		}

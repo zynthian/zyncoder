@@ -4,7 +4,7 @@
  * 
  * Library for interfacing rotaries of several types
  * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2023 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -52,9 +52,6 @@ typedef struct zynpot_st {
 	int (*setup_behaviour)(uint8_t, int32_t);
 	int32_t (*get_value)(uint8_t);
 } zynpot_t;
-zynpot_t zynpots[MAX_NUM_ZYNPOTS];
-
-void (*zynpot_cb)(int8_t, int32_t);
 
 #ifdef __cplusplus
 extern "C" {

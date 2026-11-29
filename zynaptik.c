@@ -5,7 +5,7 @@
  * Library for interfacing external sensors and actuators.
  * It implements interfaces with extra MCP23017, ADS1115, etc.
  * 
- * Copyright (C) 2015-2019 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -32,28 +32,40 @@
 #include <time.h>
 #include <unistd.h>
 #include <pthread.h>
-#include <stdbool.h> 
-
-#include <wiringPi.h>
-#include <wiringPiI2C.h>
-#include <ads1115.h>
-#include <MCP4728.h>
+#include <stdbool.h>
 
 #include "zynpot.h"
 #include "zyncoder.h"
 #include "zynaptik.h"
-#include "zynads1115.h"
+
+//-----------------------------------------------------------------------------
+// Global variables
+//-----------------------------------------------------------------------------
+
+extern zynswitch_t zynswitches[MAX_NUM_ZYNSWITCHES];
+
+struct zyncvin_st zyncvins[MAX_NUM_ZYNCVINS];
+struct zyncvout_st zyncvouts[MAX_NUM_ZYNCVOUTS];
+struct zyngateout_st zyngateouts[MAX_NUM_ZYNGATEOUTS];
+
+float k_cvin;
+int note0_cvin;
+float k_cvout;
+int note0_cvout;
+pthread_mutex_t zynaptik_cvin_lock;
 
 //-----------------------------------------------------------------------------
 // MCP23017 Stuff
 //-----------------------------------------------------------------------------
 
+int zynaptik_mcp23017_index;
+
 // two ISR routines for the two banks
 void zynaptik_mcp23017_bankA_ISR() {
-	zynmcp23017_ISR(1, 0);
+	zynmcp23017_ISR(zynaptik_mcp23017_index, 0);
 }
 void zynaptik_mcp23017_bankB_ISR() {
-	zynmcp23017_ISR(1, 1);
+	zynmcp23017_ISR(zynaptik_mcp23017_index, 1);
 }
 void (*zynaptik_mcp23017_bank_ISRs[2])={
 	zynaptik_mcp23017_bankA_ISR,
@@ -61,21 +73,22 @@ void (*zynaptik_mcp23017_bank_ISRs[2])={
 };
 
 //-----------------------------------------------------------------------------
+// ADS1115 Stuff
+//-----------------------------------------------------------------------------
+
+ads1115_t zynaptik_ads1115_node;
+
+//-----------------------------------------------------------------------------
 // MCP4728 Stuff
 //-----------------------------------------------------------------------------
 
 void * mcp4728_chip;
-
-void init_mcp4728(uint16_t i2c_address) {
-	mcp4728_chip = mcp4728_initialize(2, 3, -1, i2c_address);
-}
 
 //-----------------------------------------------------------------------------
 // CV-IN: Generate MIDI from Analog Inputs: CC, Pitchbend, Channel Pressure
 //-----------------------------------------------------------------------------
 
 void setup_zynaptik_cvin(uint8_t i, int midi_evt, uint8_t midi_chan, uint8_t midi_num) {
-	zyncvins[i].pin = ZYNAPTIK_ADS1115_BASE_PIN + i;
 	zyncvins[i].midi_evt = midi_evt;
 	zyncvins[i].midi_chan = midi_chan & 0xF;
 	zyncvins[i].midi_num = midi_num & 0x7F;
@@ -87,16 +100,31 @@ void zynaptik_disable_cvin(uint8_t i) {
 	zyncvins[i].enabled = 0;
 }
 
-void zynaptik_cvin_set_volts_octave(float vo) { k_cvin = K_CVIN_VOLT_OCTAVE / vo; }
-float zynaptik_cvin_get_volts_octave() {  K_CVIN_VOLT_OCTAVE / k_cvin; }
-void zynaptik_cvin_set_note0(int note0) { note0_cvin = note0; }
-int zynaptik_cvin_get_note0() { return note0_cvin; }
+void zynaptik_cvin_set_volts_octave(float vo) {
+	k_cvin = K_CVIN_VOLT_OCTAVE / vo;
+}
+
+float zynaptik_cvin_get_volts_octave() {
+	return K_CVIN_VOLT_OCTAVE / k_cvin;
+}
+
+void zynaptik_cvin_set_note0(int note0) {
+	note0_cvin = note0;
+}
+
+int zynaptik_cvin_get_note0() {
+	return note0_cvin;
+}
+
+int32_t zynaptik_get_cvin(uint8_t ch) {
+	return ads1115_analog_read(&zynaptik_ads1115_node, ch);
+}
 
 void zynaptik_cvin_to_midi(uint8_t i, uint16_t val) {
 	if (zyncvins[i].midi_evt==PITCH_BEND) {
 		val>>=1;
 		//Send MIDI event to engines and ouput (ZMOPS)
-		internal_send_pitchbend_change(zyncvins[i].midi_chan, val);
+		zmip_send_pitchbend_change(ZMIP_FAKE_INT, zyncvins[i].midi_chan, val);
 		zyncvins[i].midi_val=val;
 		return;
 	}
@@ -105,24 +133,25 @@ void zynaptik_cvin_to_midi(uint8_t i, uint16_t val) {
 	//fprintf(stderr, "ZYNAPTIK CV-IN [%d] => MIDI event %d, %d, %d\n", i, zyncvins[i].midi_evt, zyncvins[i].midi_num, val);
 	if (zyncvins[i].midi_evt==CTRL_CHANGE) {
 		//Send MIDI event to engines and output (ZMOPS)
-		internal_send_ccontrol_change(zyncvins[i].midi_chan, zyncvins[i].midi_num, val);
+		zmip_send_ccontrol_change(ZMIP_FAKE_INT, zyncvins[i].midi_chan, zyncvins[i].midi_num, val);
 		//Send MIDI event to UI
 		write_zynmidi_ccontrol_change(zyncvins[i].midi_chan, zyncvins[i].midi_num, val);
 	}
 	else if (zyncvins[i].midi_evt==CHAN_PRESS) {
 		//Send MIDI event to engines and ouput (ZMOPS)
-		internal_send_chan_press(zyncvins[i].midi_chan, val);
+		zmip_send_chan_press(ZMIP_FAKE_INT, zyncvins[i].midi_chan, val);
 	} 
 	zyncvins[i].midi_val = val;
 }
 
 void * zynaptik_poll_cvins(void *arg) {
-	int i, val;
+	int i;
+	int32_t val;
 	while (1) {
 		for (i=0;i<MAX_NUM_ZYNCVINS;i++) {
 			if (zyncvins[i].enabled) {
 				pthread_mutex_lock(&zynaptik_cvin_lock);
-				val=analogRead(zyncvins[i].pin);
+				val = ads1115_analog_read(&zynaptik_ads1115_node, i);
 				pthread_mutex_unlock(&zynaptik_cvin_lock);
 				val=(int)(k_cvin*(6.144/5.0)*val);
 				if (val>32767) val=32767;
@@ -186,7 +215,7 @@ void zynaptik_disable_cvout(uint8_t i) {
 }
 
 void zynaptik_cvout_set_volts_octave(float vo) { k_cvout = K_CVOUT_VOLT_OCTAVE / vo; }
-float zynaptik_cvout_get_volts_octave() {  K_CVOUT_VOLT_OCTAVE / k_cvout; }
+float zynaptik_cvout_get_volts_octave() {  return K_CVOUT_VOLT_OCTAVE / k_cvout; }
 void zynaptik_cvout_set_note0(int note0) { note0_cvout = note0; }
 int zynaptik_cvout_get_note0() { return note0_cvout; }
 
@@ -214,14 +243,17 @@ void zynaptik_midi_to_cvout(jack_midi_event_t *ev) {
 			}
 			if (held == 0 && zsw->status != zsw->off_state) {
 				digitalWrite(zsw->pin, zsw->off_state);
+			if (zsw->status!=zsw->off_state) {
+				write_pin_zynmcp23017(zsw->pin, zsw->off_state);
 				zsw->status = zsw->off_state;
 			}
 			zyncvouts[i].note[ev->buffer[1]] = 1;
 			zyncvouts[i].val = (int)(((ev->buffer[1]-note0_cvout)<<7)/k_cvout);
 			//set_zynaptik_cvout(i, zyncvouts[i].val);
 			zynaptik_refresh_cvouts();
+			// Wait until CV-out is set before triggering the gate
 			usleep(20);
-			digitalWrite(zsw->pin, ~zsw->off_state);
+			write_pin_zynmcp23017(zsw->pin, ~zsw->off_state);
 			zsw->status = ~zsw->off_state;
 		}
 		else if (event_type==NOTE_OFF || event_type==NOTE_ON) {
@@ -235,7 +267,7 @@ void zynaptik_midi_to_cvout(jack_midi_event_t *ev) {
 				}
 			}
 			zsw = &zynswitches[zyncvouts[i].midi_num];
-			digitalWrite(zsw->pin, zsw->off_state);
+			write_pin_zynmcp23017(zsw->pin, zsw->off_state);
 			zsw->status = zsw->off_state;
 		}
 		else if (event_type==PITCH_BEND) {
@@ -341,13 +373,13 @@ void zynaptik_midi_to_gateout(jack_midi_event_t *ev) {
 		if (event_type==NOTE_ON && ev->buffer[2]>0) {
 			zynswitch_t *zsw = &zynswitches[i];
 			//fprintf(stderr, "ZYNAPTIK MIDI TO GATE-OUT %d NOTE-ON => %d, %d\n", i, ev->buffer[1], ev->buffer[2]);
-			digitalWrite(zsw->pin, ~zsw->off_state);
+			write_pin_zynmcp23017(zsw->pin, ~zsw->off_state);
 			zsw->status = ~zsw->off_state;
 		}
 		else if (event_type==NOTE_OFF || event_type==NOTE_ON) {
 			zynswitch_t *zsw = &zynswitches[i];
 			//fprintf(stderr, "ZYNAPTIK MIDI TO GATE-OUT %d NOTE-OFF => %d, 0\n", i, ev->buffer[1]);
-			digitalWrite(zsw->pin, zsw->off_state);
+			write_pin_zynmcp23017(zsw->pin, zsw->off_state);
 			zsw->status = zsw->off_state;
 		}
 	}
@@ -359,13 +391,13 @@ void zynaptik_all_gates_off() {
 	for (i=0;i<MAX_NUM_ZYNCVOUTS;i++) {
 		if (!zyncvouts[i].enabled || zyncvouts[i].midi_event_mask != 0xEF00) continue;
 		zsw = &zynswitches[zyncvouts[i].midi_num];
-		digitalWrite(zsw->pin, zsw->off_state);
+		write_pin_zynmcp23017(zsw->pin, zsw->off_state);
 		zsw->status = zsw->off_state;
 	}
 	for (i=0;i<MAX_NUM_ZYNGATEOUTS;i++) {
 		if  (!zyngateouts[i].enabled || zyngateouts[i].midi_event_mask != 0xEF7F) continue;
 		zsw = &zynswitches[i];
-		digitalWrite(zsw->pin, zsw->off_state);
+		write_pin_zynmcp23017(zsw->pin, zsw->off_state);
 		zsw->status = zsw->off_state;
 	}
 }
@@ -373,6 +405,8 @@ void zynaptik_all_gates_off() {
 //-----------------------------------------------------------------------------
 // Zynaptik Library Initialization
 //-----------------------------------------------------------------------------
+
+extern uint16_t num_zynswitches;
 
 int init_zynaptik() {
 	int i;
@@ -386,24 +420,28 @@ int init_zynaptik() {
 		zyngateouts[i].enabled=0;
 	}
 
+	zynaptik_mcp23017_index = -1;
 	mcp4728_chip = NULL;
 
 	if (strstr(ZYNAPTIK_CONFIG, "16xDIO")) {
-		setup_zynmcp23017(1, ZYNAPTIK_MCP23017_BASE_PIN, ZYNAPTIK_MCP23017_I2C_ADDRESS, ZYNAPTIK_MCP23017_INTA_PIN, ZYNAPTIK_MCP23017_INTB_PIN, zynaptik_mcp23017_bank_ISRs);
-		fprintf(stderr, "Setting-up %d x Zynaptik Switches...\n", 16);
+		zynaptik_mcp23017_index = get_last_zynmcp23017_index() + 1;
+		setup_zynmcp23017(zynaptik_mcp23017_index, ZYNAPTIK_MCP23017_BASE_PIN, ZYNAPTIK_MCP23017_I2C_ADDRESS, ZYNAPTIK_MCP23017_INTA_PIN, ZYNAPTIK_MCP23017_INTB_PIN, zynaptik_mcp23017_bank_ISRs);
+		int zynswitch_start_index = get_last_zynswitch_index() + 1;
+		fprintf(stderr, "Setting-up %d x Zynaptik Switches starting at %d...\n", 16, zynswitch_start_index + 1);
 		for (i=0;i<16;i++) {
-			setup_zynswitch(8+i, ZYNAPTIK_MCP23017_BASE_PIN+i, 0);
+			setup_zynswitch(zynswitch_start_index+i, ZYNAPTIK_MCP23017_BASE_PIN+i, 0);
 		}
+		num_zynswitches += 16;
 	}
 	if (strstr(ZYNAPTIK_CONFIG, "4xAD")) {
-		//init_ads1115(ZYNAPTIK_ADS1115_BASE_PIN, ZYNAPTIK_ADS1115_I2C_ADDRESS, ADS1115_GAIN_VREF_4_096, ADS1115_RATE_860SPS);
-		init_ads1115(ZYNAPTIK_ADS1115_BASE_PIN, ZYNAPTIK_ADS1115_I2C_ADDRESS, ADS1115_GAIN_VREF_6_144, ADS1115_RATE_128SPS);
+		//init_ads1115(&zynaptik_ads1115_node, ZYNAPTIK_ADS1115_I2C_ADDRESS, ADS1115_GAIN_VREF_4_096, ADS1115_RATE_860SPS);
+		init_ads1115(&zynaptik_ads1115_node, ZYNAPTIK_ADS1115_I2C_ADDRESS, ADS1115_GAIN_VREF_6_144, ADS1115_RATE_128SPS);
 		zynaptik_cvin_set_volts_octave(ZYNAPTIK_CVIN_VOLTS_OCTAVE);
 		zynaptik_cvin_set_note0(ZYNAPTIK_CVIN_NOTE0);
 		zynaptik_init_poll_cvins();
 	}
 	if (strstr(ZYNAPTIK_CONFIG, "4xDA") || 1) {
-		init_mcp4728(ZYNAPTIK_MCP4728_I2C_ADDRESS);
+		mcp4728_chip = mcp4728_initialize(2, 3, -1, ZYNAPTIK_MCP4728_I2C_ADDRESS);
 		zynaptik_cvout_set_volts_octave(ZYNAPTIK_CVOUT_VOLTS_OCTAVE);
 		zynaptik_cvout_set_note0(ZYNAPTIK_CVOUT_NOTE0);
 		zynaptik_refresh_cvouts();

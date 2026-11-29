@@ -4,7 +4,7 @@
  *
  * Library for interfacing rotaries of several types
  *
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  *
@@ -30,6 +30,16 @@
 #include "zynpot.h"
 #include "zyncoder.h"
 #include "zynrv112.h"
+
+//-----------------------------------------------------------------------------
+// Global variables
+//-----------------------------------------------------------------------------
+
+extern zyncoder_t zyncoders[MAX_NUM_ZYNCODERS];
+extern rv112_t rv112s[MAX_NUM_RV112];
+
+zynpot_t zynpots[MAX_NUM_ZYNPOTS];
+void (*zynpot_cb)(int8_t, int32_t);
 
 //-----------------------------------------------------------------------------
 // Zynpot common API
@@ -83,7 +93,7 @@ int setup_zynpot(uint8_t i, uint8_t type, uint8_t ii) {
 
 int setup_behaviour_zynpot(uint8_t i, int32_t step) {
 	if (i>MAX_NUM_ZYNPOTS || zynpots[i].type==ZYNPOT_NONE) {
-		fprintf(stderr, "ZynCore->setup_step_zynpot(%d): Invalid index!\n", i);
+		fprintf(stderr, "ZynCore->setup_behaviour_zynpot(%d): Invalid index!\n", i);
 		return 0;
 	}
 	return zynpots[i].setup_behaviour(zynpots[i].i, step);

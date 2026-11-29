@@ -5,7 +5,7 @@
  * Library for interfacing external sensors and actuators.
  * It implements interfaces with extra MCP23017, ADS1115, etc.
  * 
- * Copyright (C) 2015-2019 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2024 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -24,8 +24,18 @@
  * ******************************************************************
  */
 
+#ifndef ZYNNAPTIK_H
+#define ZYNANPTIK_H
+
+#include <stdint.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <stdbool.h>
 #include <jack/jack.h>
 #include <jack/midiport.h>
+
+#include "zynads1115.h"
+#include <MCP4728.h>
 
 //-----------------------------------------------------------------------------
 // MCP23017 Stuff
@@ -70,8 +80,6 @@
 	#endif
 #endif
 
-void init_mcp4728(uint16_t i2c_address);
-
 //-----------------------------------------------------------------------------
 // CV-IN: Generate MIDI from Analog Inputs: CC, Pitchbend, Channel Pressure
 //-----------------------------------------------------------------------------
@@ -88,17 +96,13 @@ void init_mcp4728(uint16_t i2c_address);
 
 struct zyncvin_st {
 	uint8_t enabled;
-	uint16_t pin;
 
 	int midi_evt;
 	uint8_t midi_chan;
 	uint8_t midi_num;
 	uint16_t midi_val;
 };
-struct zyncvin_st zyncvins[MAX_NUM_ZYNCVINS];
 
-float k_cvin;
-int note0_cvin;
 void zynaptik_cvin_set_volts_octave(float vo);
 float zynaptik_cvin_get_volts_octave();
 void zynaptik_cvin_set_note0(int note0);
@@ -106,11 +110,12 @@ int zynaptik_cvin_get_note0();
 
 void zynaptik_setup_cvin(uint8_t i, int midi_evt, uint8_t midi_chan, uint8_t midi_num);
 void zynaptik_disable_cvin(uint8_t i);
+
+int32_t zynaptik_get_cvin(uint8_t i);
 void zynaptik_cvin_to_midi(uint8_t i, uint16_t val);
 
 //CV-IN Polling interval
 #define POLL_ZYNAPTIK_CVINS_US 40000
-pthread_mutex_t zynaptik_cvin_lock;
 pthread_t init_poll_zynaptik_cvins();
 
 //-----------------------------------------------------------------------------
@@ -140,10 +145,7 @@ struct zyncvout_st {
 
 	uint16_t val;
 };
-struct zyncvout_st zyncvouts[MAX_NUM_ZYNCVOUTS];
 
-float k_cvout;
-int note0_cvout;
 void zynaptik_cvout_set_volts_octave(float vo);
 float zynaptik_cvout_get_volts_octave();
 void zynaptik_cvout_set_note0(int note0);
@@ -174,7 +176,6 @@ struct zyngateout_st {
 	uint16_t midi_event_temp;
 	uint16_t midi_event_mask;
 };
-struct zyngateout_st zyngateouts[MAX_NUM_ZYNGATEOUTS];
 
 void zynaptik_setup_gateout(uint8_t i, int midi_evt, uint8_t midi_chan, uint8_t midi_num);
 void zynaptik_disable_gateout(uint8_t i);
@@ -188,3 +189,5 @@ int init_zynaptik();
 int end_zynaptik();
 
 //-----------------------------------------------------------------------------
+
+#endif

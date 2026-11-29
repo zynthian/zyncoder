@@ -4,7 +4,7 @@
  * 
  * Initialize core modules
  * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -30,10 +30,14 @@
 //-----------------------------------------------------------------------------
 
 int init_zyncore() {
-	if (!init_zyncontrol()) return 0;
-	if (!init_zynmidirouter()) return 0;
-	if (!init_zynmaster_jack()) return 0;
-	return 1;
+	if (!init_zyncontrol()) return 1;
+	if (!init_zynmidirouter()) return 2;
+	if (!init_zynmaster_jack()) return 3;
+	return 0;
+}
+
+int init_zyncore_minimal() {
+	return 0;
 }
 
 int end_zyncore() {

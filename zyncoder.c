@@ -6,7 +6,7 @@
  * to RBPi native GPIOs or expanded with MCP23008/MCP23017.
  * Includes an emulator mode for developing on desktop computers.
   * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -33,6 +33,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <wiringPi.h>
 
 //#define DEBUG
 
@@ -42,6 +43,7 @@
 
 #include "zynpot.h"
 #include "zyncoder.h"
+#include "zynmcp23017.h"
 
 //-----------------------------------------------------------------------------
 // Function headers
@@ -55,6 +57,24 @@ void zyncoder_rbpi_ISR(uint8_t i);
 void (*zyncoder_rbpi_ISRs[]);
 
 extern void (*zynpot_cb)(int8_t, int32_t);
+
+//-----------------------------------------------------------------------------
+// Global variables
+//-----------------------------------------------------------------------------
+
+extern zynmcp23017_t zynmcp23017s[MAX_NUM_MCP23017];
+extern struct zmip_st zmips[MAX_NUM_ZMIPS];
+
+#ifdef ZYNAPTIK_CONFIG
+	extern float k_cvin;
+	extern int note0_cvin;
+	extern pthread_mutex_t zynaptik_cvin_lock;
+#endif
+
+zynswitch_t zynswitches[MAX_NUM_ZYNSWITCHES];
+zyncoder_t zyncoders[MAX_NUM_ZYNCODERS];
+
+uint16_t num_zynswitches = 0;
 
 //-----------------------------------------------------------------------------
 // Helper functions
@@ -78,21 +98,25 @@ void reset_zynswitches() {
 	for (i=0;i<MAX_NUM_ZYNSWITCHES;i++) {
 		zynswitches[i].enabled = 0;
 		zynswitches[i].midi_event.type = NONE_EVENT;
+		zynswitches[i].last_cvgate_note = -1;
 	}
 }
 
 int get_num_zynswitches() {
+	return num_zynswitches;
+/*
 	int i;
 	int n = 0;
 	for (i=0;i<MAX_NUM_ZYNSWITCHES;i++) {
 		if (zynswitches[i].enabled!=0) n++;
 	}
 	return n;
+*/
 }
 
 int get_last_zynswitch_index() {
 	int i;
-	int li = 0;
+	int li = -1;
 	for (i=0;i<MAX_NUM_ZYNSWITCHES;i++) {
 		if (zynswitches[i].enabled!=0) li = i;
 	}
@@ -149,21 +173,19 @@ int setup_zynswitch(uint8_t i, uint16_t pin, uint8_t off_state) {
 	zsw->status = 0;
 
 	if (pin>0) {
-		pinMode(pin, INPUT);
-		if (off_state) {
-			pullUpDnControl(pin, PUD_UP);
-			zsw->off_state = 1;
-		} else {
-			pullUpDnControl(pin, PUD_DOWN);
-			zsw->off_state = 0;
-		}
+		if (off_state) zsw->off_state = 1;
+		else zsw->off_state = 0;
 
 		// RBPi GPIO pin
 		if (pin<100) {
+			if (wiringPiISR(pin, INT_EDGE_BOTH, zynswitch_rbpi_ISRs[i]) != 0) {
+				fprintf(stderr, "ZynCore->setup_zynswitch(%d, %d, ...): Can't register callback for RPI GPIO\n", i, pin);
+				return 0;
+			}
 			zsw->enabled = 1;
 			zsw->pin = pin;
-			wiringPiISR(pin,INT_EDGE_BOTH, zynswitch_rbpi_ISRs[i]);
 			zynswitch_rbpi_ISR(i);
+			return 1;
 		} 
 		// MCP23017 pin
 		else if (pin>=100) {
@@ -179,6 +201,7 @@ int setup_zynswitch(uint8_t i, uint16_t pin, uint8_t off_state) {
 						zsw->enabled = 1;
 						setup_pin_action_zynmcp23017(pin, ZYNSWITCH_PIN_ACTION, i);
 						zynswitch_update_zynmcp23017(i);
+						return 1;
 					}
 					else {
 						fprintf(stderr, "ZynCore->setup_zynswitch(%d, %d, ...): Pin out of range!\n",i, pin);
@@ -192,8 +215,7 @@ int setup_zynswitch(uint8_t i, uint16_t pin, uint8_t off_state) {
 			#endif
 		}
 	}
-
-	return 1;
+	return 0;
 }
 
 int setup_zynswitch_midi(uint8_t i, enum midi_event_type_enum midi_evt, uint8_t midi_chan, uint8_t midi_num, uint8_t midi_val) {
@@ -209,17 +231,17 @@ int setup_zynswitch_midi(uint8_t i, enum midi_event_type_enum midi_evt, uint8_t 
 	zsw->midi_event.val = midi_val;
 	//fprintf(stderr, "Zyncoder: Set Zynswitch %u MIDI %d: %u, %u, %u\n", i, midi_evt, midi_chan, midi_num, midi_val);
 
-	zsw->last_cvgate_note = -1;
+	//zsw->last_cvgate_note = -1;
 
 	#ifdef ZYNAPTIK_CONFIG
 	if (midi_evt==CVGATE_OUT_EVENT) {
-		pinMode(zsw->pin, OUTPUT);
-		digitalWrite(zsw->pin, zsw->off_state);
+		set_pin_mode_zynmcp23017(zsw->pin, PIN_MODE_OUTPUT);
+		write_pin_zynmcp23017(zsw->pin, zsw->off_state);
 		zynaptik_setup_cvout(midi_num, midi_evt, midi_chan, i);
 	}
 	else if (midi_evt==GATE_OUT_EVENT) {
-		pinMode(zsw->pin, OUTPUT);
-		digitalWrite(zsw->pin, zsw->off_state);
+		set_pin_mode_zynmcp23017(zsw->pin, PIN_MODE_OUTPUT);
+		write_pin_zynmcp23017(zsw->pin, zsw->off_state);
 		zynaptik_setup_gateout(i, midi_evt, midi_chan, midi_num);
 	}
 	#endif
@@ -228,17 +250,17 @@ int setup_zynswitch_midi(uint8_t i, enum midi_event_type_enum midi_evt, uint8_t 
 }
 
 unsigned int get_zynswitch_dtus(uint8_t i, unsigned int long_dtus) {
-	unsigned int dtus=zynswitches[i].dtus;
-	if (dtus>0) {
-		zynswitches[i].dtus=0;
+	unsigned int dtus = zynswitches[i].dtus;
+	if (dtus > 0) {
+		zynswitches[i].dtus = 0;
 		return dtus;
 	}
-	else if (zynswitches[i].tsus>0) {
+	else if (zynswitches[i].tsus > 0) {
 		struct timespec ts;
 		clock_gettime(CLOCK_MONOTONIC, &ts);
-		dtus=ts.tv_sec*1000000 + ts.tv_nsec/1000 - zynswitches[i].tsus;
+		dtus = ts.tv_sec * 1000000 + ts.tv_nsec / 1000 - zynswitches[i].tsus;
 		if (dtus>long_dtus) {
-			zynswitches[i].tsus=0;
+			zynswitches[i].tsus = 0;
 			return dtus;
 		}
 	}
@@ -273,7 +295,7 @@ void send_zynswitch_midi(zynswitch_t *zsw) {
 		if (zsw->status!=zsw->off_state) val=zsw->midi_event.val;
 		else val=0;
 		//Send MIDI event to engines and ouput (ZMOPS)
-		internal_send_ccontrol_change(zsw->midi_event.chan, zsw->midi_event.num, val);
+		zmip_send_ccontrol_change(ZMIP_FAKE_INT, zsw->midi_event.chan, zsw->midi_event.num, val);
 		//Send MIDI event to UI
 		write_zynmidi_ccontrol_change(zsw->midi_event.chan, zsw->midi_event.num, val);
 		//fprintf(stderr, "ZynCore: Zynswitch MIDI CC event (chan=%d, num=%d) => %d\n",zsw->midi_event.chan, zsw->midi_event.num, val);
@@ -281,11 +303,11 @@ void send_zynswitch_midi(zynswitch_t *zsw) {
 	else if (zsw->midi_event.type==CTRL_SWITCH_EVENT) {
 		if (zsw->status!=zsw->off_state) {
 			uint8_t val;
-			uint8_t last_val = midi_filter.last_ctrl_val[zsw->midi_event.chan][zsw->midi_event.num];
+			uint8_t last_val = zmips[ZMIP_FAKE_INT].last_ctrl_val[zsw->midi_event.chan][zsw->midi_event.num];
 			if (last_val>=64) val = 0;
 			else val = 127;
 			//Send MIDI event to engines and ouput (ZMOPS)
-			internal_send_ccontrol_change(zsw->midi_event.chan, zsw->midi_event.num, val);
+			zmip_send_ccontrol_change(ZMIP_FAKE_INT, zsw->midi_event.chan, zsw->midi_event.num, val);
 			//Send MIDI event to UI
 			write_zynmidi_ccontrol_change(zsw->midi_event.chan, zsw->midi_event.num, val);
 			//fprintf(stderr, "ZynCore: Zynswitch MIDI CC-Switch event (chan=%d, num=%d) => %d\n",zsw->midi_event.chan, zsw->midi_event.num, val);
@@ -294,14 +316,14 @@ void send_zynswitch_midi(zynswitch_t *zsw) {
 	else if (zsw->midi_event.type==NOTE_ON) {
 		if (zsw->status!=zsw->off_state) {
 			//Send MIDI event to engines and ouput (ZMOPS)
-			internal_send_note_on(zsw->midi_event.chan, zsw->midi_event.num, zsw->midi_event.val);
+			zmip_send_note_on(ZMIP_FAKE_INT, zsw->midi_event.chan, zsw->midi_event.num, zsw->midi_event.val);
 			//Send MIDI event to UI
 			write_zynmidi_note_on(zsw->midi_event.chan, zsw->midi_event.num, zsw->midi_event.val);
 			//fprintf(stderr, "ZynCore: Zynswitch MIDI Note-On event (chan=%d, num=%d) => %d\n",zsw->midi_event.chan, zsw->midi_event.num, zsw->midi_event.val);
 		}
 		else {
 			//Send MIDI event to engines and ouput (ZMOPS)
-			internal_send_note_off(zsw->midi_event.chan, zsw->midi_event.num, 0);
+			zmip_send_note_off(ZMIP_FAKE_INT, zsw->midi_event.chan, zsw->midi_event.num, 0);
 			//Send MIDI event to UI
 			write_zynmidi_note_off(zsw->midi_event.chan, zsw->midi_event.num, 0);
 			//fprintf(stderr, "ZynCore: Zynswitch MIDI Note-Off event (chan=%d, num=%d) => %d\n",zsw->midi_event.chan, zsw->midi_event.num, 0);
@@ -309,9 +331,10 @@ void send_zynswitch_midi(zynswitch_t *zsw) {
 	}
 	#ifdef ZYNAPTIK_CONFIG
 	else if (zsw->midi_event.type==CVGATE_IN_EVENT && zsw->midi_event.num<4) {
+		//fprintf(stderr, "ZynCore: Zynswitch CV/Gate-IN EVENT (PIN %d) => %d\n",zsw->pin, zsw->status);
 		if (zsw->status!=zsw->off_state) {
 			pthread_mutex_lock(&zynaptik_cvin_lock);
-			int val=analogRead(ZYNAPTIK_ADS1115_BASE_PIN + zsw->midi_event.num);
+			int32_t val = zynaptik_get_cvin(zsw->midi_event.num);
 			pthread_mutex_unlock(&zynaptik_cvin_lock);
 			//zsw->last_cvgate_note=(int)((k_cvin*6.144/(5.0*256.0))*val);
 
@@ -319,27 +342,40 @@ void send_zynswitch_midi(zynswitch_t *zsw) {
 			if (zsw->last_cvgate_note>127) zsw->last_cvgate_note=127;
 			else if (zsw->last_cvgate_note<0) zsw->last_cvgate_note=0;
 			//Send MIDI event to engines and ouput (ZMOPS)
-			internal_send_note_on(zsw->midi_event.chan, (uint8_t)zsw->last_cvgate_note, zsw->midi_event.val);
+			zmip_send_note_on(ZMIP_FAKE_INT, zsw->midi_event.chan, (uint8_t)zsw->last_cvgate_note, zsw->midi_event.val);
 			//Send MIDI event to UI
 			write_zynmidi_note_on(zsw->midi_event.chan, (uint8_t)zsw->last_cvgate_note, zsw->midi_event.val);
-			//fprintf(stderr, "ZynCore: Zynswitch CV/Gate-IN event (chan=%d, raw=%d, num=%d) => %d\n",zsw->midi_event.chan, val, zsw->last_cvgate_note, zsw->midi_event.val);
+			//fprintf(stderr, "ZynCore: Zynswitch CV/Gate-IN NOTE-ON (chan=%d, raw=%d, num=%d) => %d\n",zsw->midi_event.chan, val, zsw->last_cvgate_note, zsw->midi_event.val);
 		}
 		else {
 			//Send MIDI event to engines and ouput (ZMOPS)
-			internal_send_note_off(zsw->midi_event.chan, zsw->last_cvgate_note, 0);
+			zmip_send_note_off(ZMIP_FAKE_INT, zsw->midi_event.chan, (uint8_t)zsw->last_cvgate_note, 0);
 			//Send MIDI event to UI
-			write_zynmidi_note_off(zsw->midi_event.chan, zsw->last_cvgate_note, 0);
-			//fprintf(stderr, "ZynCore: Zynswitch CV/Gate event (chan=%d, num=%d) => %d\n",zsw->midi_event.chan, zsw->last_cvgate_note, 0);
+			write_zynmidi_note_off(zsw->midi_event.chan, (uint8_t)zsw->last_cvgate_note, 0);
+			//fprintf(stderr, "ZynCore: Zynswitch CV/Gate-IN NOTE-OFF (chan=%d, num=%d) => %d\n",zsw->midi_event.chan, zsw->last_cvgate_note, 0);
 		}
 	}
 	#endif
 	else if (zsw->midi_event.type==PROG_CHANGE) {
 		if (zsw->status!=zsw->off_state) {
 			//Send MIDI event to engines and ouput (ZMOPS)
-			internal_send_program_change(zsw->midi_event.chan, zsw->midi_event.num);
+			zmip_send_program_change(ZMIP_FAKE_INT, zsw->midi_event.chan, zsw->midi_event.num);
 			//Send MIDI event to UI
 			write_zynmidi_program_change(zsw->midi_event.chan, zsw->midi_event.num);
 			//fprintf(stderr, "ZynCore: Zynswitch MIDI Program Change event (chan=%d, num=%d)\n",zsw->midi_event.chan, zsw->midi_event.num);
+		}
+	}
+	else if (zsw->midi_event.type==TIME_CLOCK || zsw->midi_event.type==TRANSPORT_START || zsw->midi_event.type==TRANSPORT_CONTINUE || zsw->midi_event.type==TRANSPORT_STOP) {
+		if (zsw->status!=zsw->off_state) {
+			//Send MIDI event to engines and ouput (ZMOPS)
+			uint8_t buffer[3];
+			buffer[0] = zsw->midi_event.type;
+			buffer[1] = 0;
+			buffer[2] = 0;
+			zmip_send_midi_event(ZMIP_FAKE_INT, buffer, 3);
+			//Send MIDI event to UI
+			write_zynmidi((uint32_t)zsw->midi_event.type << 16);
+			//fprintf(stderr, "ZynCore: Zynswitch MIDI SYSTEM RT event=> %d\n", zsw->midi_event.type);
 		}
 	}
 }
@@ -353,10 +389,12 @@ void reset_zyncoders() {
 	for (i=0;i<MAX_NUM_ZYNCODERS;i++) {
 		zyncoders[i].enabled = 0;
 		zyncoders[i].value = 0;
+		zyncoders[i].subvalue = 0;
  		zyncoders[i].zpot_i = -1;
  		zyncoders[i].short_history = 0;
  		zyncoders[i].long_history = 0;
 		zyncoders[i].tsms = 0;
+		zyncoders[i].tsms_detent = 0;
 	}
 }
 
@@ -371,8 +409,20 @@ int get_num_zyncoders() {
 
 void update_zyncoder(uint8_t i, uint8_t msb, uint8_t lsb) {
 	zyncoder_t *zcdr = zyncoders + i;
+	int8_t dval = 0;
+	//fprintf(stderr, "ZynCore->update_zyncoder(%d, %d, %d)\n", i, msb, lsb);
 
-	// step == 0 so use software filter algorithm and speed based scaling
+	//Get time interval from last tick
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	uint64_t tsms = ts.tv_sec * 1000000000 + ts.tv_nsec;
+	int64_t dtms = tsms - zcdr->tsms; // nanoseconds since last encoder change
+	zcdr->tsms = tsms;
+	if (dtms < 300000) {
+		//fprintf(stderr, "Debouncing!\n");
+		return;
+	}
+
 	// Shift last read state to top of short history
 	zcdr->short_history <<= 2;
 	// Add current state to bottom of short history
@@ -381,44 +431,76 @@ void update_zyncoder(uint8_t i, uint8_t msb, uint8_t lsb) {
 	if (!lsb)
 		zcdr->short_history |= 0x01;
 	zcdr->short_history &= 0x0f; // Mask short history to 4 bits
+
 	// Look up in table for valid transition from previous to current state
 	if (valid_quadrant_states[zcdr->short_history]) {
 		// Shift previous valid transition and store this transition in long history
 		zcdr->long_history <<= 4;
 		zcdr->long_history |= zcdr->short_history;
-		int8_t dval = 0;
-		if (zcdr->long_history == 0xd4) {
-			// Last transition in CW direction before rest detent
-			dval = 1;
+		//fprintf(stderr, "Long History => 0x%x\n", zcdr->long_history);
+		switch (zcdr->long_history) {
+			case 0xd4:
+				// Last transition in CW direction before rest detent
+				dval = 1;
+				zcdr->subvalue = 0;
+				break;
+			case 0xe8:
+				// Last transition in CCW direction before rest detent
+				dval = -1;
+				zcdr->subvalue = 0;
+				break;
+			case 0x82:
+			case 0x28:
+			case 0xe4:
+			case 0x42:
+			case 0x2b:
+			case 0xbd:
+				zcdr->subvalue++;
+				return;
+			case 0x81:
+			case 0x18:
+			case 0x41:
+			case 0x14:
+			case 0x17:
+			case 0x7e:
+				zcdr->subvalue--;
+				return;
+			default:
+				// Not at rest detent so ignore - if want finer resolution could count every quadrant of detent, not just rest detent
+				//fprintf(stderr, "Not a rest detent!\n");
+				return;
 		}
-		else if (zcdr->long_history == 0xe8) {
-			// Last transition in CCW direction before rest detent
+	} else {
+		//fprintf(stderr, "Invalid transition state! => 0x%x\n", zcdr->short_history);
+		if (zcdr->subvalue > 0) {
+			dval = 1;
+			zcdr->subvalue = 0;
+		} else if (zcdr->subvalue < 0) {
 			dval = -1;
+			zcdr->subvalue = 0;
 		} else {
-			// Not at rest detent so ignore - if want finer resolution could count every quadrant of detent, not just rest detent
 			return;
 		}
-		if (zcdr->step) {
-			dval *= zcdr->step;
-		} else {
-			//Get time interval from last tick
-			struct timespec ts;
-			uint64_t tsms;
-			clock_gettime(CLOCK_MONOTONIC, &ts);
-			tsms = ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-			int64_t dtms = tsms - zcdr->tsms; // milliseconds since last encoder change
-			// Rotation acceleration
-			if (dtms < 40)
-				dval *= (((40 - dtms) / 10) + 1);
-			zcdr->tsms = tsms;
-		}
-		zcdr->value += dval;
+	}
 
-		//Call CB function
-		if (zynpot_cb) {
-			zynpot_cb(zcdr->zpot_i, zcdr->value);
-			zcdr->value = 0;
-		}
+	// step > 0 => use fixed scaling
+	if (zcdr->step) {
+		dval *= zcdr->step;
+	// step == 0 => use speed based scaling
+	} else {
+		// Rotation acceleration
+		dtms = tsms - zcdr->tsms_detent; // nanoseconds since last encoder detent
+		//fprintf(stderr, "DTMS => %dns!\n", dtms);
+		if (dtms < 40000000)
+			dval *= (((40000000 - dtms) / 10000000) + 1);
+		zcdr->tsms_detent = tsms;
+	}
+	zcdr->value += dval;
+
+	//Call CB function
+	if (zynpot_cb) {
+		zynpot_cb(zcdr->zpot_i, zcdr->value);
+		zcdr->value = 0;
 	}
 }
 
@@ -433,25 +515,28 @@ int setup_zyncoder(uint8_t i, uint16_t pin_a, uint16_t pin_b) {
 	zcdr->enabled = 0;
 	zcdr->step = 1;
 	zcdr->value = 0;
+	zcdr->subvalue = 0;
 	zcdr->tsms = 0;
+	zcdr->tsms_detent = 0;
 	zcdr->short_history = 0;
 	zcdr->long_history = 0;
 
 	if (pin_a!=pin_b) {
 		// RBPi GPIO pins
 		if (pin_a<100 && pin_b<100) {
-			pinMode(pin_a, INPUT);
-			pinMode(pin_b, INPUT);
-			pullUpDnControl(pin_a, PUD_UP);
-			pullUpDnControl(pin_b, PUD_UP);
+			if (wiringPiISR(pin_a, INT_EDGE_BOTH, zyncoder_rbpi_ISRs[i]) != 0) {
+				fprintf(stderr, "ZynCore->setup_zyncoder(%d, %d, %d, ...): Can't register interrupt callback for pin A\n", i, pin_a, pin_b);
+				return 0;
+			}
+			if (wiringPiISR(pin_b, INT_EDGE_BOTH, zyncoder_rbpi_ISRs[i]) != 0) {
+				fprintf(stderr, "ZynCore->setup_zyncoder(%d, %d, %d, ...): Can't register interrupt callback for pin B\n", i, pin_a, pin_b);
+				return 0;
+			}
 			zcdr->pin_a = pin_a;
 			zcdr->pin_b = pin_b;
 			zcdr->enabled = 1;
-			wiringPiISR(pin_a,INT_EDGE_BOTH, zyncoder_rbpi_ISRs[i]);
-			wiringPiISR(pin_b,INT_EDGE_BOTH, zyncoder_rbpi_ISRs[i]);
 			zyncoder_rbpi_ISR(i);
-			return 1;
-		} 
+		}
 		// MCP23017 pins
 		else if (pin_a>=100 && pin_b>=100) {
 			#if defined(MCP23017_ENCODERS)
@@ -467,10 +552,6 @@ int setup_zyncoder(uint8_t i, uint16_t pin_a, uint16_t pin_b) {
 						if (bit_b<8) bank_b=0;
 						else bank_b=1;
 						if (bank_a == bank_b) {
-							pinMode(pin_a, INPUT);
-							pinMode(pin_b, INPUT);
-							pullUpDnControl(pin_a, PUD_UP);
-							pullUpDnControl(pin_b, PUD_UP);
 							zcdr->pin_a = pin_a;
 							zcdr->pin_b = pin_b;
 							zcdr->enabled = 1;
@@ -496,7 +577,7 @@ int setup_zyncoder(uint8_t i, uint16_t pin_a, uint16_t pin_b) {
 			#endif
 		}
 		else {
-			fprintf(stderr, "ZynCore->setup_zyncoder(%d, %d, %d): Can't configure zyncoder with mixed pins (RBPi & MCP230XX)!\n", i, pin_a, pin_b);
+			fprintf(stderr, "ZynCore->setup_zyncoder(%d, %d, %d): Can't configure zyncoder with mixed pins (RBPi & MCP23017)!\n", i, pin_a, pin_b);
 			return 0;
 		}
 	}
@@ -518,9 +599,13 @@ int setup_behaviour_zyncoder(uint8_t i, int32_t step) {
 	else zyncoders[i].step = 1;
 	
 	zyncoders[i].value = 0;
+	zyncoders[i].subvalue = 0;
 	zyncoders[i].tsms = 0;
+	zyncoders[i].tsms_detent = 0;
 	zyncoders[i].short_history = 0;
 	zyncoders[i].long_history = 0;
+
+	return 1;
 }
 
 int32_t get_value_zyncoder(uint8_t i) {
@@ -555,7 +640,35 @@ void zynswitch_rbpi_ISR_4() { zynswitch_rbpi_ISR(4); }
 void zynswitch_rbpi_ISR_5() { zynswitch_rbpi_ISR(5); }
 void zynswitch_rbpi_ISR_6() { zynswitch_rbpi_ISR(6); }
 void zynswitch_rbpi_ISR_7() { zynswitch_rbpi_ISR(7); }
-void (*zynswitch_rbpi_ISRs[8])={
+void zynswitch_rbpi_ISR_8() { zynswitch_rbpi_ISR(8); }
+void zynswitch_rbpi_ISR_9() { zynswitch_rbpi_ISR(9); }
+void zynswitch_rbpi_ISR_10() { zynswitch_rbpi_ISR(10); }
+void zynswitch_rbpi_ISR_11() { zynswitch_rbpi_ISR(11); }
+void zynswitch_rbpi_ISR_12() { zynswitch_rbpi_ISR(12); }
+void zynswitch_rbpi_ISR_13() { zynswitch_rbpi_ISR(13); }
+void zynswitch_rbpi_ISR_14() { zynswitch_rbpi_ISR(14); }
+void zynswitch_rbpi_ISR_15() { zynswitch_rbpi_ISR(15); }
+void zynswitch_rbpi_ISR_16() { zynswitch_rbpi_ISR(16); }
+void zynswitch_rbpi_ISR_17() { zynswitch_rbpi_ISR(17); }
+void zynswitch_rbpi_ISR_18() { zynswitch_rbpi_ISR(18); }
+void zynswitch_rbpi_ISR_19() { zynswitch_rbpi_ISR(19); }
+void zynswitch_rbpi_ISR_20() { zynswitch_rbpi_ISR(20); }
+void zynswitch_rbpi_ISR_21() { zynswitch_rbpi_ISR(21); }
+void zynswitch_rbpi_ISR_22() { zynswitch_rbpi_ISR(22); }
+void zynswitch_rbpi_ISR_23() { zynswitch_rbpi_ISR(23); }
+void zynswitch_rbpi_ISR_24() { zynswitch_rbpi_ISR(24); }
+void zynswitch_rbpi_ISR_25() { zynswitch_rbpi_ISR(25); }
+void zynswitch_rbpi_ISR_26() { zynswitch_rbpi_ISR(26); }
+void zynswitch_rbpi_ISR_27() { zynswitch_rbpi_ISR(27); }
+void zynswitch_rbpi_ISR_28() { zynswitch_rbpi_ISR(28); }
+void zynswitch_rbpi_ISR_29() { zynswitch_rbpi_ISR(29); }
+void zynswitch_rbpi_ISR_30() { zynswitch_rbpi_ISR(30); }
+void zynswitch_rbpi_ISR_31() { zynswitch_rbpi_ISR(31); }
+void zynswitch_rbpi_ISR_32() { zynswitch_rbpi_ISR(32); }
+void zynswitch_rbpi_ISR_33() { zynswitch_rbpi_ISR(33); }
+void zynswitch_rbpi_ISR_34() { zynswitch_rbpi_ISR(34); }
+void zynswitch_rbpi_ISR_35() { zynswitch_rbpi_ISR(35); }
+void (*zynswitch_rbpi_ISRs[36])={
 	zynswitch_rbpi_ISR_0,
 	zynswitch_rbpi_ISR_1,
 	zynswitch_rbpi_ISR_2,
@@ -563,12 +676,39 @@ void (*zynswitch_rbpi_ISRs[8])={
 	zynswitch_rbpi_ISR_4,
 	zynswitch_rbpi_ISR_5,
 	zynswitch_rbpi_ISR_6,
-	zynswitch_rbpi_ISR_7
+	zynswitch_rbpi_ISR_7,
+	zynswitch_rbpi_ISR_8,
+	zynswitch_rbpi_ISR_9,
+	zynswitch_rbpi_ISR_10,
+	zynswitch_rbpi_ISR_11,
+	zynswitch_rbpi_ISR_12,
+	zynswitch_rbpi_ISR_13,
+	zynswitch_rbpi_ISR_14,
+	zynswitch_rbpi_ISR_15,
+	zynswitch_rbpi_ISR_16,
+	zynswitch_rbpi_ISR_17,
+	zynswitch_rbpi_ISR_18,
+	zynswitch_rbpi_ISR_19,
+	zynswitch_rbpi_ISR_20,
+	zynswitch_rbpi_ISR_21,
+	zynswitch_rbpi_ISR_22,
+	zynswitch_rbpi_ISR_23,
+	zynswitch_rbpi_ISR_24,
+	zynswitch_rbpi_ISR_25,
+	zynswitch_rbpi_ISR_26,
+	zynswitch_rbpi_ISR_27,
+	zynswitch_rbpi_ISR_28,
+	zynswitch_rbpi_ISR_29,
+	zynswitch_rbpi_ISR_30,
+	zynswitch_rbpi_ISR_31,
+	zynswitch_rbpi_ISR_32,
+	zynswitch_rbpi_ISR_33,
+	zynswitch_rbpi_ISR_34,
+	zynswitch_rbpi_ISR_35
 };
 
-
 void zyncoder_rbpi_ISR(uint8_t i) {
-	if (i>=MAX_NUM_ZYNSWITCHES) return;
+	if (i>=MAX_NUM_ZYNCODERS) return;
 	zyncoder_t *zcdr = zyncoders + i;
 	if (zcdr->enabled==0) return;
 	update_zyncoder(i, (uint8_t)digitalRead(zcdr->pin_a), (uint8_t)digitalRead(zcdr->pin_b));
@@ -578,7 +718,7 @@ void zyncoder_rbpi_ISR_0() { zyncoder_rbpi_ISR(0); }
 void zyncoder_rbpi_ISR_1() { zyncoder_rbpi_ISR(1); }
 void zyncoder_rbpi_ISR_2() { zyncoder_rbpi_ISR(2); }
 void zyncoder_rbpi_ISR_3() { zyncoder_rbpi_ISR(3); }
-void (*zyncoder_rbpi_ISRs[8])={
+void (*zyncoder_rbpi_ISRs[4])={
 	zyncoder_rbpi_ISR_0,
 	zyncoder_rbpi_ISR_1,
 	zyncoder_rbpi_ISR_2,

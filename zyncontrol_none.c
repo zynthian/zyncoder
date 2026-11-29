@@ -1,10 +1,10 @@
 /*
  * ******************************************************************
- * ZYNTHIAN PROJECT: Zyncontrol Library for Zynthian Kits V1-V4
+ * ZYNTHIAN PROJECT: Null zyncontrol Library (touch only)
  * 
- * Initialize & configure control hardware for Zynthian Kits V1-V4
+ * Do nothing!
  * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2025 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -23,35 +23,33 @@
  * ******************************************************************
  */
 
-#include <wiringPi.h>
-#include <wiringPiI2C.h>
 
-#include "zynpot.h"
-#include "zyncoder_i2c.h"
+//-----------------------------------------------------------------------------
+// Wrap functions to inform the GUI about not having zynpots nor zynswitches
+//-----------------------------------------------------------------------------
+
+
+int get_num_zynswitches() {
+	return 28;
+}
+
+int get_last_zynswitch_index() {
+	return -1;
+}
+
+int get_num_zynpots() {
+	return 0;
+}
 
 //-----------------------------------------------------------------------------
 // Zyncontrol Initialization
 //-----------------------------------------------------------------------------
 
-#define HWC_ADDR 0x08 // I2C address of riban hardware controller
-
-#if !defined(MCP23017_INTA_PIN)
-	#define INTERRUPT_PIN 7
-#else
-    #define INTERRUPT_PIN MCP23017_INTA_PIN
-#endif
-
 int init_zyncontrol() {
-	reset_zyncoders();
-	wiringPiSetup();
-	hwci2c_fd = wiringPiI2CSetup(HWC_ADDR);
-	wiringPiI2CWriteReg8(hwci2c_fd, 0, 0); // Reset HWC
-	wiringPiISR(INTERRUPT_PIN, INT_EDGE_FALLING, handleRibanHwc);
 	return 1;
 }
 
 int end_zyncontrol() {
-	reset_zyncoders();
 	return 1;
 }
 

@@ -6,7 +6,7 @@
  * to RBPi native GPIOs or expanded with MCP23008/MCP23017.
  * Includes an emulator mode for developing on desktop computers.
  * 
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -25,26 +25,26 @@
  * ******************************************************************
  */
 
-#include <lo/lo.h>
+#ifndef ZYNCODER_H
+#define ZYNCODER_H
 
-#if defined(HAVE_WIRINGPI_LIB)
-	#include <wiringPi.h>
-	#include "zynmcp23017.h"
-	#include "zynmcp23008.h"
-#else
-	#include "wiringPiEmu.h"
-#endif
-
+#include "zynmcp23017.h"
+#include "zynmcp23008.h"
 #include "zynmidirouter.h"
 
 //-----------------------------------------------------------------------------
 // Zynswitch data & functions
 //-----------------------------------------------------------------------------
 
-#define MAX_NUM_ZYNSWITCHES 36
+#if defined(ZYNAPTIK_CONFIG)
+	#define MAX_NUM_ZYNSWITCHES 52
+#else
+	#define MAX_NUM_ZYNSWITCHES 36
+#endif
 
 typedef struct zynswitch_st {
 	uint8_t enabled;
+
 	uint16_t pin;
 	uint8_t off_state;
 	uint8_t push;
@@ -55,7 +55,6 @@ typedef struct zynswitch_st {
 	midi_event_t midi_event;
 	int last_cvgate_note;
 } zynswitch_t;
-zynswitch_t zynswitches[MAX_NUM_ZYNSWITCHES];
 
 void reset_zynswitches();
 int get_num_zynswitches();
@@ -80,6 +79,7 @@ typedef struct zyncoder_st {
 	uint8_t enabled;			// 1 to enable encoder
 	int32_t step;				// Size of change in value for each detent of encoder
 	int32_t value;				// Current encdoder value
+	int32_t subvalue;			// Current encdoder subvalue => inter-detent value
 	int8_t zpot_i;				// Zynpot index assigned to this encoder
 
 	// Next fields are zyncoder-specific
@@ -88,10 +88,9 @@ typedef struct zyncoder_st {
 	uint8_t short_history;      // Quadrant encoder algorithm last two valid states (4 bits)
 	uint8_t long_history;       // Quadrant encoder algorithm last four valid states (8 bits)
 
-	uint64_t tsms;				// Absolute time of last encoder change in milliseconds
+	uint64_t tsms;				// Absolute time of last encoder change in nanoseconds
+	uint64_t tsms_detent;		// Absolute time of last encoder detent in nanoseconds
 } zyncoder_t;
-
-zyncoder_t zyncoders[MAX_NUM_ZYNCODERS];
 
 //-----------------------------------------------------------------------------
 // Zyncoder's zynpot API
@@ -112,3 +111,5 @@ int32_t get_value_zyncoder(uint8_t i);
 void update_zyncoder(uint8_t i, uint8_t msb, uint8_t lsb);
 
 //-----------------------------------------------------------------------------
+
+#endif

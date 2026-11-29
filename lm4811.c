@@ -7,7 +7,7 @@
  *   - AMP_VOL => 1=Up / 0=Down
  *   - AMP_CLK => Volume step control
  *
- * Copyright (C) 2015-2021 Fernando Moyano <jofemodo@zynthian.org>
+ * Copyright (C) 2015-2026 Fernando Moyano <jofemodo@zynthian.org>
  *
  * ******************************************************************
  * 
@@ -34,11 +34,11 @@
 //#define DEBUG
 
 #if Z2_VERSION==1
-	#define PIN_AMP_CLK 14
-	#define PIN_AMP_VOL 26
+	#define PIN_AMP_CLK 14  // GPIO 11
+	#define PIN_AMP_VOL 26  // GPIO 12
 #else
-	#define PIN_AMP_CLK 7
-	#define PIN_AMP_VOL 27
+	#define PIN_AMP_CLK 7   // GPIO 4
+	#define PIN_AMP_VOL 27  // GPIO 16
 #endif
 
 #define AMP_MAX_VOL 15
