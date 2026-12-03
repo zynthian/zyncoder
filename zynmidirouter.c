@@ -525,6 +525,26 @@ int zmip_get_flag_system_rt(int iz) {
 	return zmips[ZMIP_DEV0 + iz].flags & (uint32_t)FLAG_ZMIP_SYSTEM_RT;
 }
 
+int zmip_set_flag_sysex(int iz, uint8_t flag) {
+	if (iz < 0 || iz >= MAX_NUM_ZMIPS) {
+		fprintf(stderr, "ZynMidiRouter: Bad input port number (%d).\n", iz);
+		return 0;
+	}
+	if (flag)
+		zmips[ZMIP_DEV0 + iz].flags |= (uint32_t)FLAG_ZMIP_SYSEX;
+	else
+		zmips[ZMIP_DEV0 + iz].flags &= ~(uint32_t)FLAG_ZMIP_SYSEX;
+	return 1;
+}
+
+int zmip_get_flag_sysex(int iz) {
+	if (iz < 0 || iz >= MAX_NUM_ZMIPS) {
+		fprintf(stderr, "ZynMidiRouter: Bad input port number (%d).\n", iz);
+		return 0;
+	}
+	return (zmips[ZMIP_DEV0 + iz].flags & (uint32_t)FLAG_ZMIP_SYSEX) > 0;
+}
+
 // MIDI chans reserved for UI
 int zmip_set_ui_midi_chans(int iz, uint16_t ui_midi_chans) {
 	if (iz < 0 || iz >= MAX_NUM_ZMIPS) {
@@ -1700,6 +1720,15 @@ int jack_process(jack_nframes_t nframes, void *arg) {
 			// Drop "System Exclusive messages" if configured in zmop options
 			else if ((event_type == SYSTEM_EXCLUSIVE) && (zmop->flags & FLAG_ZMOP_DROPSYSEX)) {
 			 	continue;
+			}
+			// SysEx to chains only if enabled for this input. Follows input mode:
+			// ACTI => active chain (and chains sharing its MIDI channel if active_midi_chan), MULTI => all routed chains
+			else if (event_type == SYSTEM_EXCLUSIVE && izmop < NUM_ZMOP_CHAINS) {
+				if (!(zmip->flags & FLAG_ZMIP_SYSEX))
+					continue;
+				if ((zmip->flags & FLAG_ZMIP_ACTIVE_CHAIN) && izmop != _active_chain &&
+					!(active_midi_chan && _active_chain >= 0 && zmop->midi_chan >= 0 && zmops[_active_chain].midi_chan == zmop->midi_chan))
+					continue;
 			}
 
 			// Update sent pedal flags

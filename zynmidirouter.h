@@ -179,6 +179,7 @@ void reset_midi_filter_cc_map();
 #define FLAG_ZMIP_DIRECTIN 8
 #define FLAG_ZMIP_SYSTEM 16
 #define FLAG_ZMIP_SYSTEM_RT 32
+#define FLAG_ZMIP_SYSEX 64 // Route SysEx messages to chains (follows input mode: active chain or all routed chains)
 
 #define ZMIP_DEV_FLAGS (FLAG_ZMIP_UI|FLAG_ZMIP_FILTER|FLAG_ZMIP_ACTIVE_CHAIN|FLAG_ZMIP_SYSTEM|FLAG_ZMIP_SYSTEM_RT)
 #define ZMIP_SEQ_FLAGS (FLAG_ZMIP_UI)
@@ -223,6 +224,8 @@ int zmip_set_flag_system(int iz, uint8_t flag);
 int zmip_get_flag_system(int iz);
 int zmip_set_flag_system_rt(int iz, uint8_t flag);
 int zmip_get_flag_system_rt(int iz);
+int zmip_set_flag_sysex(int iz, uint8_t flag);
+int zmip_get_flag_sysex(int iz);
 
 // MIDI chans reserved for UI
 int zmip_set_ui_midi_chans(int iz, uint16_t ui_midi_chans);
@@ -297,7 +300,8 @@ int zmip_set_route_chains(int iz, int route);			// Route/un-route a MIDI input p
 #define FLAG_ZMOP_CHAN_TRANSFILTER 128
 #define FLAG_ZMOP_DIRECTOUT 256
 
-#define ZMOP_CHAIN_FLAGS (FLAG_ZMOP_TUNING|FLAG_ZMOP_NOTERANGE|FLAG_ZMOP_DROPSYS|FLAG_ZMOP_DROPSYSEX|FLAG_ZMOP_CHAN_TRANSFILTER|FLAG_ZMOP_DIRECTOUT)
+// SysEx to chains is gated per input by FLAG_ZMIP_SYSEX, so chain zmops don't drop it
+#define ZMOP_CHAIN_FLAGS (FLAG_ZMOP_TUNING|FLAG_ZMOP_NOTERANGE|FLAG_ZMOP_DROPSYS|FLAG_ZMOP_CHAN_TRANSFILTER|FLAG_ZMOP_DIRECTOUT)
 //#define ZMOP_CHAIN_FLAGS (FLAG_ZMOP_TUNING|FLAG_ZMOP_NOTERANGE|FLAG_ZMOP_DROPSYSEX|FLAG_ZMOP_CHAN_TRANSFILTER|FLAG_ZMOP_DIRECTOUT)
 
 // Structure describing a MIDI output
